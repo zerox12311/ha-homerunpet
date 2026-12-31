@@ -25,7 +25,11 @@ China.
 > [SayHell0W0rld/ha-homerunpet](https://github.com/SayHell0W0rld/ha-homerunpet) with the international
 > account login of [brutog/ha-homerunpet](https://github.com/brutog/ha-homerunpet), so a PF20 on an
 > account outside China can be used. The feeder's API host comes from the app's country list.
-> Not yet confirmed on a real PF20 outside China.
+> Feeding was confirmed on a real PF20 with a Taiwan account.
+>
+> Thanks to [czliguang-fr](https://github.com/czliguang-fr/hass_homerun_pet/tree/intl-app-support),
+> who found that international PF20 feeders reject the old `ManualFeed` action and need the app
+> API's `remote_feed` service instead. The feed button here relies on that finding.
 
 ## Features
 
