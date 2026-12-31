@@ -109,9 +109,7 @@ class HomerunCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
                         serial, prev if isinstance(prev, LitterBoxState) else None, now, with_yesterday
                     )
         except HomerunAuthError as err:
-            raise ConfigEntryAuthFailed(
-                "The homerun token is no longer valid. Take a fresh one from the app."
-            ) from err
+            raise ConfigEntryAuthFailed("The homerun login is no longer valid") from err
         except HomerunError as err:
             raise UpdateFailed(str(err)) from err
         self._day = now.date()

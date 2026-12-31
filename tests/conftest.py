@@ -32,6 +32,9 @@ class FakeResponse:
     async def json(self, content_type=None):
         return self._payload
 
+    async def read(self):
+        return json.dumps(self._payload).encode()
+
     async def __aenter__(self):
         return self
 
@@ -51,6 +54,16 @@ class FakeSession:
 
     def post(self, url, *, data, headers, timeout):
         self.calls.append((url, json.loads(data), headers))
+        status, payload = self.answers[url].pop(0)
+        return FakeResponse(status, payload)
+
+    def get(self, url, *, headers, timeout):
+        self.calls.append((url, None, headers))
+        status, payload = self.answers[url].pop(0)
+        return FakeResponse(status, payload)
+
+    def request(self, method, url, *, data, headers, timeout):
+        self.calls.append((url, json.loads(data) if data else None, headers))
         status, payload = self.answers[url].pop(0)
         return FakeResponse(status, payload)
 

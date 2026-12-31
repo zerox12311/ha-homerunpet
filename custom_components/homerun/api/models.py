@@ -6,10 +6,23 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import IntEnum
 from typing import Any
+from urllib.parse import urlsplit
 
-from .const import CATEG_FEEDER, CATEG_LITTER_BOX
+from .const import CATEG_FEEDER, CATEG_LITTER_BOX, TRUSTED_DOMAINS
 
 DATETIME_FMT = "%Y-%m-%d %H:%M:%S"
+
+
+def is_trusted_url(url: Any) -> bool:
+    """https on a homerun domain. The hosts come from the cloud and receive the token."""
+    try:
+        parts = urlsplit(str(url or ""))
+        host = parts.hostname or ""
+    except ValueError:
+        return False
+    return parts.scheme == "https" and any(
+        host == d or host.endswith("." + d) for d in TRUSTED_DOMAINS
+    )
 
 
 class MachineTask(IntEnum):
@@ -91,6 +104,74 @@ class Device:
         if self.is_feeder:
             return self.device_category or self.model or "Feeder"
         return self.model or "Litter box"
+
+
+@dataclass(frozen=True, slots=True)
+class Country:
+    """One row of the app's country list: where the account lives and how it logs in."""
+
+    code: str  # countryCode sent on login ("USA", "CN", "DE", ...)
+    name: str
+    region: str  # region sent on login ("America", "Asia", "Europe", ...)
+    run_env: str  # cloud: cn, us, eu, sgp, ...
+    api_url: str  # legacy API host of this country
+    area_code: str  # "+1"
+    app_url: str | None = None  # newer app API host, used by the PF20
+
+    @classmethod
+    def from_api(cls, raw: dict[str, Any]) -> Country | None:
+        code = raw.get("country_code")
+        api_url = raw.get("api_domain")
+        if not code or not is_trusted_url(api_url):
+            return None
+        app_url = raw.get("app_domain")
+        return cls(
+            code=str(code),
+            name=str(raw.get("country_name") or raw.get("country") or code),
+            region=str(raw.get("region") or ""),
+            run_env=str(raw.get("run_env") or ""),
+            api_url=str(api_url).rstrip("/"),
+            area_code=str(raw.get("area_code") or ""),
+            app_url=str(app_url).rstrip("/") if is_trusted_url(app_url) else None,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class LoginAccount:
+    """What a password login sends. Holds the app's password hash, never the password."""
+
+    kind: str  # "email" or "phone"
+    account: str
+    password_hash: str
+    country_code: str
+    region: str
+    area_code: str = ""
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "kind": self.kind,
+            "account": self.account,
+            "password_hash": self.password_hash,
+            "country_code": self.country_code,
+            "region": self.region,
+            "area_code": self.area_code,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any] | None) -> LoginAccount | None:
+        if not raw or not raw.get("account") or not raw.get("password_hash"):
+            return None
+        kind = raw.get("kind") or "email"
+        if kind not in ("email", "phone"):
+            return None
+        return cls(
+            kind=kind,
+            account=str(raw["account"]),
+            password_hash=str(raw["password_hash"]),
+            country_code=str(raw.get("country_code") or ""),
+            region=str(raw.get("region") or ""),
+            area_code=str(raw.get("area_code") or ""),
+        )
 
 
 @dataclass(frozen=True, slots=True)

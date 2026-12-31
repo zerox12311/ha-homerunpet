@@ -2,13 +2,14 @@
   "domain": "homerun",
   "name": "homerunPET",
   "codeowners": [
-    "@folkerist"
+    "@folkerist",
+    "@brutog"
   ],
   "config_flow": true,
-  "documentation": "https://github.com/folkerist/ha-homerunpet",
+  "documentation": "https://github.com/zerox12311/ha-homerunpet",
   "integration_type": "hub",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/folkerist/ha-homerunpet/issues",
+  "issue_tracker": "https://github.com/zerox12311/ha-homerunpet/issues",
   "requirements": [],
-  "version": "0.2.1"
+  "version": "0.3.0"
 }

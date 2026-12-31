@@ -7,46 +7,57 @@ EZVIZ "otap" property/action API.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
+import asyncio
 import json
 import logging
 import secrets
 import string
 import time
 import uuid
+from collections.abc import Callable
 from datetime import date, datetime
 from typing import Any
-from urllib.parse import quote
 
 import aiohttp
 
 from .const import (
-    APP_ID,
-    APP_SECRET,
-    APP_VERSION,
+    APP_API_URL,
     APP_VERSION_MODERN,
-    APPLICATION_ID,
-    APP_BASE_URL_BY_LEGACY,
     BASE_URL_CN,
-    CATEG_FEEDER,
+    BUILD_CN,
+    BUILD_INTL,
     CLEAN_DELAY_RANGE,
-    CATEG_LITTER_BOX,
     CATEGORY_FEEDER_RES,
     CATEGORY_GLOBAL,
     CODE_AUTH_INVALID,
     CODE_OK,
+    COUNTRIES_PATH,
     DOMAIN_CUSTOM,
     DOMAIN_GLOBAL,
     OTAP_ACTION,
     OTAP_PROP,
+    AppBuild,
 )
 from .exceptions import HomerunApiError, HomerunAuthError, HomerunConnectionError
-from .models import AutoClean, Device, FeedEvent, NightMode, ToiletVisit, parse_dt
-from .signing import build_body, hash_password
+from .models import (
+    AutoClean,
+    Country,
+    Device,
+    FeedEvent,
+    LoginAccount,
+    NightMode,
+    ToiletVisit,
+    parse_dt,
+)
+from .signing import app_api_signature, build_body
 
 _LOGGER = logging.getLogger(__name__)
 TIMEOUT = aiohttp.ClientTimeout(total=20)
+
+# A rejected token is replaced by a fresh login at most this often. Logging in ends the
+# session of the phone app; if the app logs straight back in, the two would otherwise
+# take turns kicking each other out on every request.
+RELOGIN_MIN_INTERVAL = 300.0
 
 
 def _client_device_id() -> str:
@@ -56,7 +67,12 @@ def _client_device_id() -> str:
 
 
 class HomerunClient:
-    """One account. Reuses a token taken from the app; logging in is opt-in (see login())."""
+    """One account.
+
+    Works with a token taken from the app, or with a stored login (`account`): then a
+    token the cloud rejects (code 4001) is replaced by a fresh login and the request is
+    retried once. `on_token` is told about every new token so it can be saved.
+    """
 
     def __init__(
         self,
@@ -65,30 +81,42 @@ class HomerunClient:
         *,
         base_url: str = BASE_URL_CN,
         app_base_url: str | None = None,
-        lang: str = "RU",
-        time_zone: str = "Europe/Moscow",
+        build: AppBuild = BUILD_CN,
+        lang: str = "EN",
+        time_zone: str = "UTC",
         client_device_id: str | None = None,
+        account: LoginAccount | None = None,
+        on_token: Callable[[str], None] | None = None,
     ) -> None:
         self._session = session
         self._token = token
         self._base_url = base_url.rstrip("/")
-        self._app_base_url = (app_base_url or APP_BASE_URL_BY_LEGACY.get(self._base_url) or "").rstrip("/")
+        self._app_base_url = (app_base_url or "").rstrip("/")
+        self._build = build
         self._lang = lang
         self._time_zone = time_zone
         self._client_device_id = client_device_id or _client_device_id()
+        self._account = account
+        self._on_token = on_token
+        self._login_lock = asyncio.Lock()
+        self._last_login: float | None = None
 
     @property
     def token(self) -> str | None:
         return self._token
+
+    @property
+    def can_relogin(self) -> bool:
+        return self._account is not None
 
     def _headers(self, ts: str) -> dict[str, str]:
         headers = {
             "x-lang": self._lang,
             "Accept-Language": self._lang,
             "Content-Type": "application/json",
-            "X-Application-Id": APPLICATION_ID,
+            "X-Application-Id": self._build.application_id,
             "X-Client-Platform": "Android",
-            "X-Client-App-Version": APP_VERSION,
+            "X-Client-App-Version": self._build.version,
             "X-Client-Device-Id": self._client_device_id,
             "X-Client-Time-Zone": self._time_zone,
             "X-Sign-Timestamp": ts,
@@ -98,9 +126,23 @@ class HomerunClient:
         return headers
 
     async def request(self, path: str, data: dict[str, Any] | None = None) -> Any:
+        """POST a signed request, return its `data`.
+
+        With a stored login, a rejected token is renewed once and the request retried.
+        """
+        token = self._token
+        try:
+            return await self._request_once(path, data)
+        except HomerunAuthError:
+            if self._account is None:
+                raise
+        await self._relogin(rejected=token)
+        return await self._request_once(path, data)
+
+    async def _request_once(self, path: str, data: dict[str, Any] | None = None) -> Any:
         """POST a signed request, return its `data`. Never logs the token or the body."""
         ts = str(int(time.time()))
-        body = build_body(data or {}, ts)
+        body = build_body(data or {}, ts, self._build.sign_secret)
         try:
             async with self._session.post(
                 self._base_url + path,
@@ -126,30 +168,30 @@ class HomerunClient:
     async def _request_app(
         self, method: str, path: str, json_body: dict[str, Any] | None = None
     ) -> Any:
-        """Signed request against the modern app REST host (used by PF20)."""
+        """Signed request against the newer app API (used by the PF20), return its `data`.
+
+        Like request(): with a stored login, a rejected token is renewed once.
+        """
+        token = self._token
+        try:
+            return await self._request_app_once(method, path, json_body)
+        except HomerunAuthError:
+            if self._account is None:
+                raise
+        await self._relogin(rejected=token)
+        return await self._request_app_once(method, path, json_body)
+
+    async def _request_app_once(
+        self, method: str, path: str, json_body: dict[str, Any] | None = None
+    ) -> Any:
         if not self._app_base_url:
-            raise HomerunConnectionError("modern API host is not configured for this region")
+            raise HomerunConnectionError("the app API host of this region is not known")
         body = json.dumps(json_body, separators=(",", ":")) if json_body is not None else ""
         ts = str(int(time.time()))
         nonce = uuid.uuid4().hex[:16]
-        content_type = "application/json"
-        content_sha = hashlib.sha256(body.encode()).hexdigest()
-        encoded_path = quote(path, safe="~").replace("*", "%2A")
-        sign_payload = "\n".join(
-            [
-                method.upper(),
-                encoded_path,
-                "",
-                f"x-sign-nonce:{nonce}",
-                f"x-sign-timestamp:{ts}",
-                f"x-content-sha256:{content_sha}",
-                f"content-type:{content_type}",
-                content_sha,
-            ]
-        )
         headers = {
             "Authorization": self._token or "",
-            "X-Application-Id": APPLICATION_ID,
+            "X-Application-Id": self._build.application_id,
             "X-Client-Platform": "Android",
             "X-Client-OS-Version": "Android",
             "X-Client-App-Version": APP_VERSION_MODERN,
@@ -157,11 +199,11 @@ class HomerunClient:
             "X-Client-Device-Brand": "HomeAssistant",
             "X-Client-Device-Id": self._client_device_id,
             "X-Client-Time-Zone": "UTC",
-            "Accept-Language": "zh_CN",
-            "Content-Type": content_type,
-            "X-Signature": hmac.new(
-                APP_SECRET.encode(), sign_payload.encode(), hashlib.sha256
-            ).hexdigest(),
+            "Accept-Language": self._lang,
+            "Content-Type": "application/json",
+            "X-Signature": app_api_signature(
+                self._build.sign_secret, method, path, ts, nonce, body
+            ),
             "X-Sign-Timestamp": ts,
             "X-Sign-Nonce": nonce,
         }
@@ -193,30 +235,95 @@ class HomerunClient:
 
     # --- Auth -------------------------------------------------------------------------
 
-    async def login_password(
-        self, *, phone: str, password: str, area_code: str = "86", country_code: str = "CN"
-    ) -> str:
-        """Fresh login. WARNING: may end the app's session on the phone (code 4001 there).
+    async def login(self, account: LoginAccount) -> str:
+        """Fresh password login (LoginByPwdActivity.loginApi). Ends the app's session.
 
-        Only call it when the user opted in (allow_password_login).
+        The cloud keeps one session per account, so the phone app is logged out.
         """
-        data = {
-            "countryCode": country_code,
-            "region": country_code,
+        data: dict[str, Any] = {
+            "countryCode": account.country_code,
+            "region": account.region,
             "langType": self._lang,
-            "appId": APP_ID,
-            "areaCode": area_code,
-            "phone": phone,
-            "password": hash_password(password),
-            "deviceId": self._client_device_id,
-            "model": "HomeAssistant",
+            "appId": self._build.app_id,
         }
-        result = await self.request("/app/v1/login/phonePassword", data)
-        token = (result or {}).get("token")
+        if account.kind == "phone":
+            data["areaCode"] = account.area_code
+            data["phone"] = account.account
+            path = "/app/v1/login/phonePassword"
+        else:
+            data["email"] = account.account
+            path = "/app/v1/login/emailPassword"
+        data["password"] = account.password_hash
+        data["deviceId"] = self._client_device_id
+        data["model"] = "HomeAssistant"
+        try:
+            result = await self._request_once(path, data)
+        except HomerunApiError as err:
+            # Wrong password, unknown account etc. come back as business codes.
+            raise HomerunAuthError(f"login rejected: {err.msg or err.code}") from err
+        token = (result or {}).get("token") if isinstance(result, dict) else None
         if not token:
             raise HomerunAuthError("login returned no token")
         self._token = token
+        self._last_login = time.monotonic()
+        if self._on_token is not None:
+            self._on_token(token)
         return token
+
+    async def _relogin(self, *, rejected: str | None) -> None:
+        """Replace a rejected token with a fresh login, once per RELOGIN_MIN_INTERVAL."""
+        assert self._account is not None
+        async with self._login_lock:
+            if self._token != rejected:
+                return  # another request already logged in meanwhile
+            if (
+                self._last_login is not None
+                and time.monotonic() - self._last_login < RELOGIN_MIN_INTERVAL
+            ):
+                # Not an auth failure: the login works, someone else (the phone app) took
+                # the session. Fail this refresh and log in again once the interval passed.
+                raise HomerunApiError(
+                    CODE_AUTH_INVALID, "session taken by another login, retrying later", "login"
+                )
+            _LOGGER.info("homerun token rejected, logging in again")
+            await self.login(self._account)
+
+    async def countries(self) -> list[Country]:
+        """The country list of the app's login screen (newer app API, HMAC-signed)."""
+        ts = str(int(time.time()))
+        nonce = uuid.uuid4().hex[:16]
+        build = BUILD_INTL
+        headers = {
+            "X-Application-Id": build.application_id,
+            "X-Client-Platform": "Android",
+            "X-Client-OS-Version": "14",
+            "X-Client-App-Version": build.version,
+            "X-Client-Device-Model": "HomeAssistant",
+            "X-Client-Device-Brand": "HomeAssistant",
+            "X-Client-Device-Id": self._client_device_id,
+            "X-Client-Time-Zone": self._time_zone,
+            "Accept-Language": self._lang,
+            "Content-Type": "application/json",
+            "X-Sign-Timestamp": ts,
+            "X-Sign-Nonce": nonce,
+            "X-Signature": app_api_signature(build.sign_secret, "GET", COUNTRIES_PATH, ts, nonce),
+        }
+        try:
+            async with self._session.get(
+                APP_API_URL + COUNTRIES_PATH, headers=headers, timeout=TIMEOUT
+            ) as resp:
+                if resp.status >= 400:
+                    raise HomerunConnectionError(f"{COUNTRIES_PATH}: HTTP {resp.status}")
+                payload = await resp.json(content_type=None)
+        except (TimeoutError, aiohttp.ClientError, ValueError) as err:
+            raise HomerunConnectionError(f"{COUNTRIES_PATH}: {type(err).__name__}") from err
+        rows = payload.get("data") if isinstance(payload, dict) else payload
+        if isinstance(rows, dict):
+            rows = rows.get("list")
+        if not isinstance(rows, list):
+            raise HomerunConnectionError(f"{COUNTRIES_PATH}: unexpected answer")
+        countries = [Country.from_api(r) for r in rows if isinstance(r, dict)]
+        return [c for c in countries if c is not None]
 
     # --- Account and devices ------------------------------------------------------------
 
@@ -229,7 +336,6 @@ class HomerunClient:
             "/app/v1/devices/list", {"familyId": family_id, "page": 1, "limit": 100}
         )
         return [Device.from_api(d) for d in (data or {}).get("list") or [] if d.get("deviceSerial")]
-
 
     async def supported_devices(
         self, families: list[dict[str, Any]] | None = None
@@ -244,6 +350,11 @@ class HomerunClient:
             for dev in await self.devices(family["id"]):
                 if dev.is_litter_box or dev.is_feeder:
                     found.setdefault(dev.serial, dev)
+                else:
+                    _LOGGER.warning(
+                        "Unsupported homerun device: categ=%s model=%s deviceCategory=%s",
+                        dev.categ, dev.model, dev.device_category,
+                    )
         return list(found.values())
 
     async def litter_boxes(self, families: list[dict[str, Any]] | None = None) -> list[Device]:
@@ -289,7 +400,6 @@ class HomerunClient:
             if key:
                 out.append(str(key))
         return out
-
 
     async def device_properties(self, serial: str) -> dict[str, Any]:
         """Modern properties endpoint: returns every telemetry field in one request."""

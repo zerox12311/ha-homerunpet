@@ -1,0 +1,226 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "homerunPET",
+        "description": "Home Assistant 要如何連接你的霍曼帳號？",
+        "menu_options": {
+          "account": "使用電子郵件或手機號碼登入（建議）",
+          "token": "貼上手機 App 的 Token"
+        }
+      },
+      "account": {
+        "title": "登入",
+        "description": "雲端每個帳號只保留一個登入，在這裡登入會把手機上的霍曼 App 登出；App 重新登入需要這組密碼，請先確認你記得密碼。登入失效時 Home Assistant 會自動重新登入。只會儲存密碼的雜湊值，與 App 傳送的相同。",
+        "data": {
+          "country": "國家或地區",
+          "account_kind": "登入方式",
+          "account": "電子郵件或手機號碼",
+          "password": "密碼"
+        },
+        "data_description": {
+          "country": "在 App 註冊時選擇的國家或地區，它決定帳號所在的雲端。",
+          "account": "手機號碼不需要填寫國碼。"
+        }
+      },
+      "token": {
+        "title": "Token",
+        "description": "貼上 App 正在使用的 Token（x-token）。打開 App，以 USB 偵錯連接手機後執行 `adb logcat -d | grep -m1 -oE 'x-token: [^ ]+'`。這樣不會把手機登出，但雲端讓它失效後需要重新貼上。",
+        "data": {
+          "token": "Token",
+          "region": "雲端區域"
+        }
+      },
+      "reauth_password": {
+        "title": "重新登入",
+        "description": "雲端拒絕了 {account} 已儲存的登入資訊，請再次輸入密碼。",
+        "data": {
+          "password": "密碼"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Token 已過期",
+        "description": "雲端拒絕了這個 Token（代碼 4001）。請用同樣的方法從 App 重新取得。",
+        "data": {
+          "token": "Token"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "帳號、密碼或 Token 被拒絕。",
+      "cannot_connect": "無法連接霍曼雲端。",
+      "no_devices": "此帳號沒有支援的裝置。",
+      "unknown_country": "請從清單中選擇國家或地區。"
+    },
+    "abort": {
+      "already_configured": "此帳號已新增。",
+      "reauth_successful": "登入資訊已更新。",
+      "wrong_account": "此登入資訊屬於另一個帳號。",
+      "cannot_connect": "無法連接霍曼雲端。"
+    }
+  },
+  "selector": {
+    "region": {
+      "options": {
+        "cn": "中國大陸",
+        "eu": "歐洲",
+        "us": "美國",
+        "sgp": "新加坡",
+        "ind": "印度",
+        "sa": "沙烏地阿拉伯"
+      }
+    },
+    "account_kind": {
+      "options": {
+        "email": "電子郵件",
+        "phone": "手機號碼"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "task": {
+        "name": "目前狀態",
+        "state": {
+          "idle": "閒置",
+          "cleaning": "清理中",
+          "refilling": "補砂中",
+          "litter_cleaning": "清理貓砂中",
+          "leveling": "鋪平貓砂中",
+          "entrance_up": "入口抬起",
+          "resetting": "重置中",
+          "cat_inside": "貓咪在艙內"
+        }
+      },
+      "visits_today": {
+        "name": "今日如廁次數"
+      },
+      "last_visit": {
+        "name": "最近如廁"
+      },
+      "cat_weight": {
+        "name": "貓咪體重"
+      },
+      "visit_duration": {
+        "name": "本次如廁時間"
+      },
+      "cleanings_today": {
+        "name": "今日清理次數"
+      },
+      "last_clean": {
+        "name": "最近清理"
+      },
+      "firmware": {
+        "name": "韌體版本"
+      },
+      "faults": {
+        "name": "故障／提醒數量"
+      },
+      "feeds_today": {
+        "name": "今日出糧次數"
+      },
+      "last_feed": {
+        "name": "最近出糧"
+      },
+      "next_feed_plan": {
+        "name": "下一次餵食計畫"
+      },
+      "desiccant_days": {
+        "name": "乾燥劑剩餘天數"
+      },
+      "battery": {
+        "name": "電池電量"
+      }
+    },
+    "binary_sensor": {
+      "online": {
+        "name": "連線"
+      },
+      "waste_bin_full": {
+        "name": "集便倉已滿"
+      },
+      "litter_reservoir_low": {
+        "name": "補砂倉貓砂不足"
+      },
+      "drum_litter_low": {
+        "name": "如廁倉貓砂不足"
+      },
+      "has_fault": {
+        "name": "有故障或提醒"
+      },
+      "power_connected": {
+        "name": "電源已連接"
+      },
+      "battery_present": {
+        "name": "備用電池已安裝"
+      },
+      "food_low": {
+        "name": "糧桶缺糧"
+      },
+      "feed_outlet_blocked": {
+        "name": "出糧口堵塞"
+      },
+      "desiccant_expired": {
+        "name": "乾燥劑已過期"
+      }
+    },
+    "number": {
+      "clean_delay": {
+        "name": "貓離開後清理延遲"
+      }
+    },
+    "switch": {
+      "auto_clean": {
+        "name": "自動清理"
+      },
+      "night_mode": {
+        "name": "夜間勿擾"
+      },
+      "child_lock": {
+        "name": "兒童鎖"
+      },
+      "kitten_protection": {
+        "name": "幼貓保護"
+      },
+      "auto_refill": {
+        "name": "自動補砂"
+      },
+      "auto_burial": {
+        "name": "自動掩埋"
+      }
+    },
+    "button": {
+      "clean_now": {
+        "name": "立即清理"
+      },
+      "refill_litter": {
+        "name": "補充貓砂"
+      },
+      "feed_now": {
+        "name": "立即出糧 1 份"
+      }
+    },
+    "event": {
+      "cat_visit": {
+        "name": "貓咪如廁",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "cat_visit": "貓咪如廁"
+            }
+          }
+        }
+      },
+      "feed_dispensed": {
+        "name": "出糧完成",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "feed_dispensed": "出糧完成"
+            }
+          }
+        }
+      }
+    }
+  }
+}

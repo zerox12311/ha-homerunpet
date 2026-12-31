@@ -3,43 +3,60 @@
     "step": {
       "user": {
         "title": "homerunPET",
-        "description": "粘贴霍曼 App 正在使用的 token（x-token）。从手机 App 日志中获取：打开 App，连接 USB 调试后运行 `adb logcat -d | grep -m1 -oE 'x-token: [^ ]+'`。复用该 token 不会把手机 App 挤下线。",
-        "data": {
-          "token": "Token",
-          "region": "云端区域",
-          "allow_password_login": "没有 Token：使用手机号和密码登录（有风险）"
-        },
-        "data_description": {
-          "allow_password_login": "重新登录可能导致手机上的霍曼宠物 App 被踢下线（云端只保留一个会话）。如果账号绑定的是无法接收短信的手机号，可能失去访问权限。优先使用 Token。"
+        "description": "Home Assistant 要如何连接你的霍曼账号？",
+        "menu_options": {
+          "account": "使用邮箱或手机号登录（推荐）",
+          "token": "粘贴手机 App 的 Token"
         }
       },
-      "password": {
-        "title": "密码登录",
-        "description": "重新登录可能导致手机上的霍曼宠物 App 被踢下线（云端只保留一个会话）。如果账号绑定的是无法接收短信的手机号，可能失去访问权限。优先使用 Token。",
+      "account": {
+        "title": "登录",
+        "description": "云端每个账号只保留一个会话，在这里登录会把手机上的霍曼 App 登出；App 重新登录需要此密码，请先确认你记得密码。会话失效时 Home Assistant 会自动重新登录。只保存密码的哈希值，与 App 发送的相同。",
         "data": {
-          "area_code": "国家区号",
-          "phone": "手机号",
+          "country": "国家或地区",
+          "account_kind": "登录方式",
+          "account": "邮箱或手机号",
+          "password": "密码"
+        },
+        "data_description": {
+          "country": "在 App 注册时选择的国家或地区，它决定账号所在的云端。",
+          "account": "手机号不需要填写国家区号。"
+        }
+      },
+      "token": {
+        "title": "Token",
+        "description": "粘贴 App 正在使用的 Token（x-token）。打开 App，用 USB 调试连接手机后运行 `adb logcat -d | grep -m1 -oE 'x-token: [^ ]+'`。这样不会把手机登出，但云端使其失效后需要重新粘贴。",
+        "data": {
+          "token": "Token",
+          "region": "云端区域"
+        }
+      },
+      "reauth_password": {
+        "title": "重新登录",
+        "description": "云端拒绝了 {account} 已保存的登录信息，请再次输入密码。",
+        "data": {
           "password": "密码"
         }
       },
       "reauth_confirm": {
         "title": "Token 已过期",
-        "description": "云端拒绝了该 Token（代码 4001）。请按原方法从 App 重新获取一个并粘贴。",
+        "description": "云端拒绝了该 Token（代码 4001）。请按原方法从 App 重新获取。",
         "data": {
           "token": "Token"
         }
       }
     },
     "error": {
-      "invalid_auth": "Token 或密码被拒绝。",
+      "invalid_auth": "账号、密码或 Token 被拒绝。",
       "cannot_connect": "无法连接霍曼云端。",
-      "no_devices": "此账号下没有受支持的设备（猫砂盆或喂食器）。",
-      "token_required": "请输入 Token，或勾选密码登录选项。"
+      "no_devices": "此账号下没有受支持的设备。",
+      "unknown_country": "请从列表中选择国家或地区。"
     },
     "abort": {
       "already_configured": "此账号已添加。",
-      "reauth_successful": "Token 已更新。",
-      "wrong_account": "此 Token 属于另一个账号。"
+      "reauth_successful": "登录信息已更新。",
+      "wrong_account": "此登录信息属于另一个账号。",
+      "cannot_connect": "无法连接霍曼云端。"
     }
   },
   "selector": {
@@ -51,6 +68,12 @@
         "sgp": "新加坡",
         "ind": "印度",
         "sa": "沙特阿拉伯"
+      }
+    },
+    "account_kind": {
+      "options": {
+        "email": "邮箱",
+        "phone": "手机号"
       }
     }
   },
