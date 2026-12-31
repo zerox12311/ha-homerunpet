@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 from api import Country, HomerunApiError, HomerunAuthError, HomerunClient, HomerunConnectionError
-from api import LoginAccount
-from api.const import BUILD_INTL
+from api import HomerunError, LoginAccount
+from api.const import BUILD_CN, BUILD_INTL
 from api.models import is_trusted_url
 from api.signing import app_api_signature
 from conftest import FakeSession
@@ -24,8 +24,9 @@ def m():
 
 def make(m, **kw):
     kw.setdefault("app_base_url", APP)
+    kw.setdefault("build", BUILD_INTL)
     return HomerunClient(
-        m, "old", base_url=LEGACY, build=BUILD_INTL, client_device_id="dev", **kw
+        m, "old", base_url=LEGACY, client_device_id="dev", **kw
     )
 
 
@@ -75,10 +76,26 @@ async def test_unknown_app_host_is_an_error_not_the_chinese_host(m):
     assert m.calls == []
 
 
-async def test_manual_feed_sends_the_portion_count(m):
+async def test_manual_feed_international_uses_the_app_api(m):
+    url = APP + "/v1/devices/F1/service/remote_feed"
+    m.add(url, {"data": {}})
+    await make(m).manual_feed("f1", 2)
+    [(body, _)] = m.sent(url)
+    assert body == {"data": {"portion": 2}}
+
+
+@pytest.mark.parametrize("status", [403, 500])
+async def test_failed_international_feed_is_not_sent_again(m, status):
+    m.add(APP + "/v1/devices/F1/service/remote_feed", {}, status=status)
+    with pytest.raises(HomerunError):
+        await make(m).manual_feed("F1", 1)
+    assert len(m.calls) == 1
+
+
+async def test_manual_feed_chinese_sends_the_portion_count(m):
     url = LEGACY + "/app/v1/devices/control"
     m.add(url, {"code": "200", "data": {"meta": {"code": 200}}})
-    await make(m).manual_feed("F1", 1)
+    await make(m, build=BUILD_CN).manual_feed("F1", 1)
     [(body, _)] = m.sent(url)
     assert body["data"]["body"] == "1"
     assert "ManualFeed" in body["data"]["headers"]

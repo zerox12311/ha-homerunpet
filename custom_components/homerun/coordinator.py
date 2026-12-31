@@ -21,6 +21,7 @@ from .api import (
     FeederState,
     HomerunAuthError,
     HomerunClient,
+    HomerunConnectionError,
     HomerunError,
     LitterBoxState,
     LitterMargin,
@@ -314,5 +315,11 @@ class HomerunCoordinator(DataUpdateCoordinator[dict[str, DeviceState]]):
             wait_s = int((MANUAL_FEED_COOLDOWN - (now - last)).total_seconds())
             raise HomeAssistantError(f"manual feed is rate limited: try again in {wait_s} s")
         _LOGGER.info("%s: manual feed %d portion(s) requested from Home Assistant", serial, portions)
-        await self.async_command(serial, self.client.manual_feed(serial, portions))
-        self._last_manual_feed[serial] = dt_util.now()
+        self._last_manual_feed[serial] = now
+        try:
+            await self.async_command(serial, self.client.manual_feed(serial, portions))
+        except HomeAssistantError as err:
+            # No answer: food may have been dispensed, keep the cooldown. Rejected: it was not.
+            if not isinstance(err.__cause__, HomerunConnectionError):
+                self._last_manual_feed.pop(serial, None)
+            raise

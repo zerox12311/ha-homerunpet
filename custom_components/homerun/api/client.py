@@ -522,9 +522,21 @@ class HomerunClient:
         await self.action(serial, "AutomaticSand", str(portions))
 
     async def manual_feed(self, serial: str, portions: int = 1) -> None:
-        """PF20: dispense now via the feeder OTAP action ManualFeed (body = portions)."""
+        """PF20: dispense now.
+
+        International accounts use the newer app API: their cloud answers the OTAP action
+        ManualFeed with "failure of an operation". Chinese accounts use ManualFeed. There is
+        no fallback between the two, because a request that timed out may have dispensed.
+        """
         if not 1 <= portions <= 10:
             raise ValueError("portions must be 1..10")
+        if self._build is not BUILD_CN:
+            await self._request_app(
+                "POST",
+                f"/v1/devices/{serial.upper()}/service/remote_feed",
+                {"data": {"portion": portions}},
+            )
+            return
         await self.action(
             serial, "ManualFeed", str(portions), category=CATEGORY_FEEDER_RES, domain=DOMAIN_GLOBAL
         )
